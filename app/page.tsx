@@ -15,15 +15,28 @@ type InventoryItem = {
   status: "OK" | "LOW" | "DEAD";
 };
 
+// Modal State Type
+type TransactionModalState = {
+  isOpen: boolean;
+  type: "IN" | "OUT";
+  itemId: string;
+  itemName: string;
+  currentStock: number;
+};
+
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
-/* ---------------- Page ---------------- */
+/* ---------------- Page Component ---------------- */
 
 export default function Home() {
   const [data, setData] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
+
+  // New: State for the Transaction Modal
+  const [transactionModal, setTransactionModal] =
+    useState<TransactionModalState | null>(null);
 
   const fetchInventory = async () => {
     setLoading(true);
@@ -42,36 +55,45 @@ export default function Home() {
     fetchInventory();
   }, []);
 
-  const handleTransaction = async (itemId: string, type: "IN" | "OUT") => {
-    const qtyStr = prompt(
-      `Enter quantity to ${type === "IN" ? "Restock (+)" : "Issue (-)"}:`
-    );
-    if (!qtyStr) return;
+  // 1. Open the Modal instead of using prompt()
+  const openTransaction = (item: InventoryItem, type: "IN" | "OUT") => {
+    setTransactionModal({
+      isOpen: true,
+      type,
+      itemId: item.itemId,
+      itemName: item.name,
+      currentStock: item.quantity,
+    });
+  };
 
-    const quantity = parseInt(qtyStr);
-    if (isNaN(quantity) || quantity <= 0) {
-      alert("Invalid quantity");
-      return;
-    }
+  // 2. Execute the API call (Triggered by Modal)
+  const executeTransaction = async (qty: number) => {
+    if (!transactionModal) return;
 
-    const endpoint = type === "IN" ? "/stock/in" : "/stock/out";
+    const endpoint =
+      transactionModal.type === "IN" ? "/stock/in" : "/stock/out";
 
     try {
       const res = await fetch(`${API_BASE}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itemId, quantity }),
+        body: JSON.stringify({
+          itemId: transactionModal.itemId,
+          quantity: qty,
+        }),
       });
 
       if (!res.ok) throw new Error();
 
+      // Success: Close modal and refresh data
+      setTransactionModal(null);
       fetchInventory();
     } catch {
-      alert("Transaction failed");
+      alert("Transaction failed. Please check backend logs.");
     }
   };
 
-  if (loading) {
+  if (loading && data.length === 0) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-slate-50 text-slate-500">
         <svg
@@ -218,11 +240,11 @@ export default function Home() {
                       <div className="flex items-center gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                         <ActionButton
                           type="IN"
-                          onClick={() => handleTransaction(item.itemId, "IN")}
+                          onClick={() => openTransaction(item, "IN")}
                         />
                         <ActionButton
                           type="OUT"
-                          onClick={() => handleTransaction(item.itemId, "OUT")}
+                          onClick={() => openTransaction(item, "OUT")}
                         />
                       </div>
                     </Td>
@@ -232,7 +254,6 @@ export default function Home() {
             </table>
           </div>
 
-          {/* Empty State */}
           {data.length === 0 && (
             <div className="p-12 text-center text-slate-400">
               No inventory data found. Click "Add SKU" to start.
@@ -251,143 +272,125 @@ export default function Home() {
           }}
         />
       )}
-    </div>
-  );
-}
 
-/* ---------------- Styled Components ---------------- */
-
-function StatCard({
-  title,
-  value,
-  icon,
-  trend,
-  color,
-}: {
-  title: string;
-  value: number;
-  icon: React.ReactNode;
-  trend: string;
-  color: "indigo" | "amber" | "rose";
-}) {
-  const styles = {
-    indigo: "bg-indigo-50 text-indigo-600 border-indigo-100",
-    amber: "bg-amber-50 text-amber-600 border-amber-100",
-    rose: "bg-rose-50 text-rose-600 border-rose-100",
-  };
-
-  const textStyles = {
-    indigo: "text-indigo-600",
-    amber: "text-amber-600",
-    rose: "text-rose-600",
-  };
-
-  return (
-    <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden group">
-      <div className="flex justify-between items-start">
-        <div>
-          <p className="text-sm font-medium text-slate-500 mb-1">{title}</p>
-          <h4 className="text-3xl font-bold text-slate-900">{value}</h4>
-        </div>
-        <div className={`p-3 rounded-lg ${styles[color]}`}>{icon}</div>
-      </div>
-      <div className="mt-4 flex items-center text-xs">
-        <span className={`font-medium ${textStyles[color]}`}>● {trend}</span>
-      </div>
-    </div>
-  );
-}
-
-function StatusBadge({ status }: { status: "OK" | "LOW" | "DEAD" }) {
-  if (status === "DEAD") {
-    return (
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-800 border border-rose-200">
-        <span className="w-1.5 h-1.5 bg-rose-500 rounded-full mr-1.5"></span>
-        Dead Stock
-      </span>
-    );
-  }
-  if (status === "LOW") {
-    return (
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
-        <span className="w-1.5 h-1.5 bg-amber-500 rounded-full mr-1.5 animate-pulse"></span>
-        Low Stock
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-      <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full mr-1.5"></span>
-      Healthy
-    </span>
-  );
-}
-
-function ActionButton({
-  onClick,
-  type,
-}: {
-  onClick: () => void;
-  type: "IN" | "OUT";
-}) {
-  const isAdd = type === "IN";
-  return (
-    <button
-      onClick={onClick}
-      className={`flex items-center justify-center w-8 h-8 rounded-lg border transition-all duration-200 ${
-        isAdd
-          ? "border-indigo-200 text-indigo-600 hover:bg-indigo-50 hover:border-indigo-300"
-          : "border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300 hover:text-rose-600"
-      }`}
-      title={isAdd ? "Restock Inventory" : "Issue Stock"}
-    >
-      {isAdd ? (
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 4v16m8-8H4"
-          />
-        </svg>
-      ) : (
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M20 12H4" />
-        </svg>
+      {/* New Transaction Modal */}
+      {transactionModal && (
+        <TransactionModal
+          isOpen={transactionModal.isOpen}
+          onClose={() => setTransactionModal(null)}
+          onSubmit={executeTransaction}
+          type={transactionModal.type}
+          itemName={transactionModal.itemName}
+          currentStock={transactionModal.currentStock}
+        />
       )}
-    </button>
+    </div>
   );
 }
 
-function Th({ children }: { children: React.ReactNode }) {
+/* ---------------- Components ---------------- */
+
+// 1. Transaction Modal (Replaces Prompt)
+function TransactionModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  type,
+  itemName,
+  currentStock,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onSubmit: (qty: number) => void;
+  type: "IN" | "OUT";
+  itemName: string;
+  currentStock: number;
+}) {
+  const [qty, setQty] = useState("");
+
+  if (!isOpen) return null;
+
+  const isIssue = type === "OUT";
+  const isInvalid = isIssue && Number(qty) > currentStock;
+
   return (
-    <th className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-      {children}
-    </th>
+    <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in duration-200">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm border border-slate-100 p-6 scale-100 transition-transform">
+        <div className="flex justify-between items-center mb-4">
+          <h3
+            className={`text-lg font-bold ${
+              isIssue ? "text-rose-600" : "text-indigo-600"
+            }`}
+          >
+            {isIssue ? "Issue Stock" : "Restock Inventory"}
+          </h3>
+          <button
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 mb-4">
+          <p className="text-xs text-slate-500 uppercase font-semibold">
+            Product
+          </p>
+          <p className="font-medium text-slate-800">{itemName}</p>
+          <p className="text-xs text-slate-500 mt-1">
+            Current Stock: <span className="font-bold">{currentStock}</span>
+          </p>
+        </div>
+
+        <label className="block text-xs font-semibold text-slate-500 mb-1.5">
+          QUANTITY
+        </label>
+        <input
+          type="number"
+          className={`w-full border rounded-lg px-3 py-2 text-lg mb-2 focus:ring-2 outline-none ${
+            isInvalid
+              ? "border-rose-300 focus:ring-rose-200"
+              : "border-slate-300 focus:ring-indigo-200"
+          }`}
+          placeholder="0"
+          value={qty}
+          onChange={(e) => setQty(e.target.value)}
+          autoFocus
+        />
+
+        {isInvalid && (
+          <p className="text-xs text-rose-500 mb-4 font-medium">
+            ⚠️ Cannot issue more than current stock.
+          </p>
+        )}
+
+        <div className="flex gap-3 justify-end mt-4">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => {
+              if (Number(qty) > 0 && !isInvalid) onSubmit(Number(qty));
+            }}
+            disabled={!qty || Number(qty) <= 0 || isInvalid}
+            className={`px-4 py-2 text-sm font-medium text-white rounded-lg shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+              isIssue
+                ? "bg-rose-600 hover:bg-rose-700"
+                : "bg-indigo-600 hover:bg-indigo-700"
+            }`}
+          >
+            Confirm {isIssue ? "Issue" : "Restock"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
-function Td({ children }: { children: React.ReactNode }) {
-  return (
-    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
-      {children}
-    </td>
-  );
-}
-
-/* ---------------- Add Item Modal (Polished) ---------------- */
-
+// 2. Add Item Modal (Polished)
 function AddItemModal({
   onClose,
   onCreated,
@@ -490,19 +493,107 @@ function AddItemModal({
   );
 }
 
-function Input({
-  label,
-  value,
-  onChange,
-  placeholder,
-  type = "text",
+// 3. UI Helpers
+function StatCard({ title, value, icon, trend, color }: any) {
+  const styles: any = {
+    indigo: "bg-indigo-50 text-indigo-600 border-indigo-100",
+    amber: "bg-amber-50 text-amber-600 border-amber-100",
+    rose: "bg-rose-50 text-rose-600 border-rose-100",
+  };
+  const textStyles: any = {
+    indigo: "text-indigo-600",
+    amber: "text-amber-600",
+    rose: "text-rose-600",
+  };
+  return (
+    <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden group">
+      <div className="flex justify-between items-start">
+        <div>
+          <p className="text-sm font-medium text-slate-500 mb-1">{title}</p>
+          <h4 className="text-3xl font-bold text-slate-900">{value}</h4>
+        </div>
+        <div className={`p-3 rounded-lg ${styles[color]}`}>{icon}</div>
+      </div>
+      <div className="mt-4 flex items-center text-xs">
+        <span className={`font-medium ${textStyles[color]}`}>● {trend}</span>
+      </div>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: "OK" | "LOW" | "DEAD" }) {
+  if (status === "DEAD") {
+    return (
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-800 border border-rose-200">
+        <span className="w-1.5 h-1.5 bg-rose-500 rounded-full mr-1.5"></span>
+        Dead Stock
+      </span>
+    );
+  }
+  if (status === "LOW") {
+    return (
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
+        <span className="w-1.5 h-1.5 bg-amber-500 rounded-full mr-1.5 animate-pulse"></span>
+        Low Stock
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+      <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full mr-1.5"></span>
+      Healthy
+    </span>
+  );
+}
+
+function ActionButton({
+  onClick,
+  type,
 }: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  type?: string;
+  onClick: () => void;
+  type: "IN" | "OUT";
 }) {
+  const isAdd = type === "IN";
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center justify-center w-8 h-8 rounded-lg border transition-all duration-200 ${
+        isAdd
+          ? "border-indigo-200 text-indigo-600 hover:bg-indigo-50 hover:border-indigo-300"
+          : "border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300 hover:text-rose-600"
+      }`}
+      title={isAdd ? "Restock Inventory" : "Issue Stock"}
+    >
+      {isAdd ? (
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth="2.5"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M12 4v16m8-8H4"
+          />
+        </svg>
+      ) : (
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth="2.5"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M20 12H4" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+function Input({ label, value, onChange, placeholder, type = "text" }: any) {
   return (
     <div>
       <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wide">
@@ -519,7 +610,23 @@ function Input({
   );
 }
 
-// --- Icons (SVGs) ---
+function Th({ children }: { children: React.ReactNode }) {
+  return (
+    <th className="px-6 py-4 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+      {children}
+    </th>
+  );
+}
+
+function Td({ children }: { children: React.ReactNode }) {
+  return (
+    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
+      {children}
+    </td>
+  );
+}
+
+// Icons
 const RefreshIcon = ({ className }: { className?: string }) => (
   <svg
     className={className}
